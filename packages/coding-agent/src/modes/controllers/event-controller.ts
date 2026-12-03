@@ -274,11 +274,12 @@ function mergeRules(rules: readonly NotificationRule[], added: readonly Notifica
  * these as generic `rate_limit_error` bodies, which read like a transient
  * throttle; the raw text stays in the transcript message and logs.
  */
-function usageLimitLabel(errorMessage: string, provider?: string, baseUrl?: string): string {
+function usageLimitLabel(provider: string | undefined, errorMessage?: string, baseUrl?: string): string {
 	const subject = provider ? `${provider.charAt(0).toUpperCase()}${provider.slice(1)} account` : "Account";
+	const label = `${subject} usage limit reached`;
+	if (errorMessage === undefined) return label;
 	const resetMs = extractProviderRetryHint(provider, errorMessage, baseUrl);
-	const reset = resetMs !== undefined && resetMs > 0 ? `; resets in ${formatDuration(resetMs)}` : "";
-	return `${subject} usage limit reached${reset}`;
+	return resetMs !== undefined && resetMs > 0 ? `${label}; resets in ${formatDuration(resetMs)}` : label;
 }
 
 export class EventController {
@@ -2613,8 +2614,8 @@ export class EventController {
 					this.ctx.showPinnedError(
 						usageLimit
 							? usageLimitLabel(
-									event.message.errorMessage,
 									event.message.provider,
+									event.message.errorMessage,
 									model?.provider === event.message.provider ? model.baseUrl : undefined,
 								)
 							: event.message.errorMessage,
@@ -3412,15 +3413,7 @@ export class EventController {
 				? AIError.is(event.errorId, AIError.Flag.UsageLimit)
 				: AIError.isUsageLimit(event.errorMessage);
 		const reason = previewLine(
-			sanitizeText(
-				usageLimit
-					? usageLimitLabel(
-							event.errorMessage,
-							provider,
-							model?.provider === provider ? model?.baseUrl : undefined,
-						)
-					: event.errorMessage,
-			),
+			sanitizeText(usageLimit ? usageLimitLabel(provider) : event.errorMessage),
 			TRUNCATE_LENGTHS.CONTENT,
 		);
 		// Replaces the turn's row with the countdown.

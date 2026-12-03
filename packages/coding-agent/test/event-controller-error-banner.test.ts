@@ -104,13 +104,12 @@ describe("EventController error banner", () => {
 		expect(showPinnedError).not.toHaveBeenCalled();
 	});
 
-	it("shows the same Beijing-time quota reset in the banner and retry row", async () => {
+	it("shows quota reset timing in the pinned error and only the live countdown in the retry row", async () => {
 		setSystemTime(new Date("2026-01-05T00:00:00Z"));
 		const errorMessage = "Usage limit reached. Your limit will reset at 2026-01-05 09:00:00";
 		const message = errorReply(errorMessage, { provider: "zai", errorId: AIError.create(AIError.Flag.UsageLimit) });
 		const { controller, ctx, showPinnedError } = await endedOn(message);
-		const label = "Zai account usage limit reached; resets in 1h";
-		expect(showPinnedError).toHaveBeenCalledWith(label);
+		expect(showPinnedError).toHaveBeenCalledWith("Zai account usage limit reached; resets in 1h");
 		await emit(controller, "auto_retry_start", {
 			attempt: 1,
 			maxAttempts: 3,
@@ -118,10 +117,11 @@ describe("EventController error banner", () => {
 			errorMessage,
 			errorId: message.errorId,
 		});
-		expect(ctx.showWorking).toHaveBeenCalledWith(
-			"retry",
-			expect.objectContaining({ variant: expect.objectContaining({ reason: label }) }),
-		);
+		const showWorking = ctx.showWorking as unknown as { mock: { calls: [string, WorkingSpec][] } };
+		const spec = showWorking.mock.calls.at(-1)![1];
+		const line = workingMessage(spec, spec.startedAt + 2_160_000, key => key);
+		expect(line).toContain("Retrying (1/3) in 24m · Zai account usage limit reached");
+		expect(line).not.toContain("resets in");
 	});
 
 	it("suppresses a recoverable empty-output error while session continuation starts", async () => {
