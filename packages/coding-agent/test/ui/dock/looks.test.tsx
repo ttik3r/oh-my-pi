@@ -465,6 +465,8 @@ describe("status row", () => {
 		expect(workingLabel(spec, NOW)).toBe(at(60_000));
 		expect(workingLabel(spec, NOW + 30_000)).toBe(at(30_000));
 		expect(workingLabel(spec, NOW + 90_000)).toBe(at(0));
+		// The text row already counts the wait down, so it leaves the reset out.
+		expect(workingMessage(spec, NOW + 2000, key => key)).toBe("Retrying (1/3) in 2.0s · Account usage limit reached");
 	});
 
 	test("a trailer docks right; a live label is re-read", () => {
