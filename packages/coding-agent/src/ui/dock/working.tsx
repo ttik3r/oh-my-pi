@@ -125,8 +125,8 @@ export function workingMessage(spec: WorkingSpec, now: number, keyLabel: (key: s
 	if (variant?.kind === "retry") {
 		const remaining = Math.max(0, variant.delayMs - (now - spec.startedAt));
 		const wait = `Retrying (${variant.attempt}/${variant.max}) in ${formatDuration(remaining)}`;
-		const reason = retryReason(variant, now);
-		return `${reason ? `${wait} · ${reason}` : `${wait}…`}${cancel}`;
+		// The wait already counts down here; a usage limit's reset beside it would be a second countdown.
+		return `${variant.reason ? `${wait} · ${variant.reason}` : `${wait}…`}${cancel}`;
 	}
 	const label = oneRow(typeof spec.label === "function" ? spec.label() : spec.label);
 	return variant?.kind === "compaction" ? `${label}${cancel}` : label;
