@@ -11,6 +11,7 @@ import { type JSXNode, type KeyEvent, signal, type UiNode } from "@oh-my-pi/pi-t
 import { renderBlock } from "@oh-my-pi/pi-tui/term/render";
 import { visibleWidth } from "@oh-my-pi/pi-tui/text/width";
 import { currentTheme } from "@oh-my-pi/pi-tui/theme/runtime";
+import { buildProviderCards } from "../../../src/ui/overlays/panels/usage-dashboard-model";
 import { printRows } from "../../../src/ui/print-rows";
 import { Overlays } from "../../../src/ui/shell/overlays";
 import { initTheme } from "../../../src/ui/theme/service";
@@ -514,8 +515,7 @@ describe("interactive /usage account visibility", () => {
 
 		expect(mounted()?.props()).toMatchObject({ size: "full", role: "omp.app.screen" });
 		const overview = display();
-		for (const text of ["2 accts", email, "org-personal", "usage unavailable", "75%"])
-			expect(overview).toContain(text);
+		for (const text of [email, "org-personal", "usage unavailable", "75%"]) expect(overview).toContain(text);
 		expect(overview).not.toContain("Tavily");
 
 		press("enter", "\r");
@@ -541,8 +541,7 @@ describe("interactive /usage account visibility", () => {
 			}).handleUsageCommand();
 
 			const overview = display();
-			expect(overview).toContain("2 accts");
-			expect(overview.match(/shared@example\.test/g)).toHaveLength(2);
+			expect(overview.match(/shared@example\.test/g)).toHaveLength(4);
 			expect(overview).toContain("org-team");
 			expect(overview).toContain("org-personal");
 			expect(overview.match(/usage unavailable/g)).toHaveLength(2);
@@ -557,9 +556,35 @@ describe("interactive /usage account visibility", () => {
 			expect(details).not.toContain("Infinity");
 
 			press("escape", "\x1b");
-			expect(display()).toContain("2 accts");
 			press("escape", "\x1b");
 			expect(mounted()).toBeUndefined();
 		},
 	);
+});
+
+describe("buildProviderCards per-account cards", () => {
+	const report = (email: string, usedFraction: number): UsageReport => ({
+		provider: "anthropic",
+		fetchedAt: 1_000,
+		metadata: { email },
+		limits: [
+			{
+				id: "anthropic:5h",
+				label: "Claude 5 Hour",
+				scope: { provider: "anthropic", windowId: "5h" },
+				window: { id: "5h", label: "5 Hour", resetsAt: 3_600_000 },
+				amount: { usedFraction, unit: "percent" },
+				status: "ok",
+			},
+		],
+	});
+
+	it("gives each account its own card and fraction", () => {
+		const cards = buildProviderCards([report("a@x.test", 0.89), report("b@x.test", 0.48)], 1_000);
+		expect(cards).toHaveLength(2);
+		expect(cards.map(card => card.windows[0]?.fraction)).toEqual([0.89, 0.48]);
+		expect(cards.map(card => card.accounts)).toEqual([1, 1]);
+		expect(new Set(cards.map(card => card.name)).size).toBe(2);
+		expect(buildProviderCards([report("a@x.test", 0.5)], 1_000)[0]?.name).toBe("Anthropic");
+	});
 });
