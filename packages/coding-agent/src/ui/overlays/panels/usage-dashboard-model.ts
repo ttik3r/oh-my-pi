@@ -39,7 +39,7 @@ export type LimitStatus = UsageLimit["status"];
 
 // ─── Provider cards ──────────────────────────────────────────────────────────
 
-/** One quota bucket of a provider: the mean across its accounts. */
+/** One quota bucket of a provider: one account's value (or the provider's only account). */
 export interface QuotaRow {
 	readonly label: string;
 	/** Account-level pooled allowance, never averaged across credentials. */
@@ -192,9 +192,9 @@ function resetCreditsOf(reports: readonly UsageReport[], nowMs: number): ResetCr
 }
 
 /**
- * One card per provider: limits grouped into buckets (mean fraction across
- * accounts, the fullest account's reset), declared order with the fullest
- * buckets leading; cards ordered fullest first, then by name.
+ * One card per account (one per provider when it has a single account):
+ * limits grouped into buckets in declared order with the fullest buckets
+ * leading; cards ordered fullest first, then by name.
  */
 export function buildProviderCards(
 	reports: readonly UsageReport[],
@@ -210,8 +210,20 @@ export function buildProviderCards(
 	for (const account of unavailable) if (!byProvider.has(account.provider)) byProvider.set(account.provider, []);
 
 	const cards: { card: ProviderCard; fullest: number }[] = [];
+	const groups: { provider: string; providerReports: UsageReport[]; missing: string[]; suffix?: string }[] = [];
 	for (const [provider, providerReports] of byProvider) {
 		const missing = unavailable.filter(account => account.provider === provider).map(account => account.label);
+		if (providerReports.length + missing.length <= 1) {
+			groups.push({ provider, providerReports, missing });
+			continue;
+		}
+		providerReports.forEach((report, index) => {
+			const identity = accountIdentity(report, index);
+			groups.push({ provider, providerReports: [report], missing: [], suffix: identity.split("@")[0] || identity });
+		});
+		for (const label of missing) groups.push({ provider, providerReports: [], missing: [label], suffix: label });
+	}
+	for (const { provider, providerReports, missing, suffix } of groups) {
 		const buckets = new Map<string, { label: string; limits: UsageLimit[] }>();
 		for (const [index, report] of providerReports.entries()) {
 			for (const limit of report.limits) {
@@ -265,7 +277,7 @@ export function buildProviderCards(
 		});
 		const card: ProviderCard = {
 			provider,
-			name: providerDisplayName(provider),
+			name: suffix ? `${providerDisplayName(provider)} · ${suffix}` : providerDisplayName(provider),
 			accounts: providerReports.length + missing.length,
 			unavailableAccounts: missing,
 			windows,
