@@ -246,7 +246,9 @@ export function buildProviderCards(
 			windows,
 			unlimited: windows.length === 0 && missing.length === 0,
 			notes: [...new Set(providerReports.flatMap(report => report.notes ?? []))],
+			// An account's own card stays a card at 0%, beside its siblings, instead of folding into "Untouched".
 			idle:
+				!suffix &&
 				missing.length === 0 &&
 				!resetCredits &&
 				daybreak.length === 0 &&

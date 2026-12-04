@@ -587,4 +587,10 @@ describe("buildProviderCards per-account cards", () => {
 		expect(new Set(cards.map(card => card.name)).size).toBe(2);
 		expect(buildProviderCards([report("a@x.test", 0.5)], 1_000)[0]?.name).toBe("Anthropic");
 	});
+
+	it("keeps an account at 0% as its own card, not in the untouched line", () => {
+		const cards = buildProviderCards([report("a@x.test", 0.2), report("b@x.test", 0)], 1_000);
+		expect(cards.map(card => card.idle)).toEqual([false, false]);
+		expect(buildProviderCards([report("a@x.test", 0)], 1_000)[0]?.idle).toBe(true);
+	});
 });
