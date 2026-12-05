@@ -482,7 +482,7 @@ export class Composer {
 	readRichClipboard: (() => Promise<ComposerClipboard | undefined>) | undefined;
 	/** Vim's `/` and `?`: open the prompt-history search. */
 	onHistorySearch: (() => void) | undefined;
-	/** Vim's `k` off the draft's top, not browsing history: true when the app took the keys (an ask waiting above). */
+	/** Up or Vim's `k` off the draft's top, not browsing history: true when the app took the keys (an ask or a queued message waiting above). */
 	onUpFromTop: (() => boolean) | undefined;
 	#typedRichText: ParseTypedRichTextOptions | undefined;
 	#autocomplete: AutocompleteProvider | undefined;
@@ -1737,7 +1737,7 @@ export class Composer {
 	}
 
 	#historyUp(): boolean {
-		// Out to what waits above (an ask) first, as Vim's `k` does.
+		// Out to what waits above (an ask, a queued message) first, as Vim's `k` does.
 		if (this.#historyIndex === -1 && this.#caretRow().row === 0 && this.onUpFromTop?.()) return true;
 		if (this.#historyIndex === -1 && this.#text() !== "") return false;
 		if (this.#historyIndex > -1 && this.#caretRow().row !== 0) return false;

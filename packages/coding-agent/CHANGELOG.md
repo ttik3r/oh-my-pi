@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Up on an empty editor now takes the newest queued message back for editing, as Alt+Up does. It used to recall a copy from history and leave the original queued, so sending the edit delivered the message twice
+
 ## [19.4.4] - 2026-12-04
 
 ### Added
