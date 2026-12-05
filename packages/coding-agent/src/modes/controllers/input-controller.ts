@@ -2352,17 +2352,29 @@ export class InputController {
 	}
 
 	handleDequeue(): void {
+		if (!this.restoreLastQueuedMessage()) this.ctx.showStatus("No queued messages to restore");
+	}
+
+	/**
+	 * Up off the composer's top, not browsing history: an ask waiting above takes focus first, then
+	 * an empty draft takes the newest queued message back as the dequeue key does. Recalling that
+	 * message from history instead would leave it queued, so sending the edit would deliver it twice.
+	 */
+	handleUpFromTop(): boolean {
+		return this.ctx.focusAsk() || (this.ctx.composer.text() === "" && this.restoreLastQueuedMessage());
+	}
+
+	/** Move the newest queued message into the editor and out of its queue; false when none is queued. */
+	restoreLastQueuedMessage(): boolean {
 		const popped = this.#popLastQueuedMessage();
-		if (!popped) {
-			this.ctx.showStatus("No queued messages to restore");
-			return;
-		}
+		if (!popped) return false;
 		// Drop only the popped message's local-submission signature; the messages
 		// left in the queue keep theirs so their delivery echo is still recognized
 		// as local and does not blank the editor the dequeue just restored to.
 		this.ctx.locallySubmittedUserSignatures.delete(`${popped.text}\u0000${popped.images?.length ?? 0}`);
 		this.#restoreEntriesToEditor([popped], { queued: this.#restoresAsQueued(popped) });
 		this.ctx.showStatus("Restored last queued message to editor");
+		return true;
 	}
 
 	/**

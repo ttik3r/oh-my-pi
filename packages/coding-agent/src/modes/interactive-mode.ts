@@ -5074,7 +5074,7 @@ export class InteractiveMode implements InteractiveModeContext {
 				return payload && { richText: payload.richText, images: payload.images ?? [] };
 			});
 		composer.onHistorySearch = () => this.showHistorySearch();
-		composer.onUpFromTop = () => this.focusAsk();
+		composer.onUpFromTop = () => this.#inputController.handleUpFromTop();
 		composer.setVimStartMode(cfgTuiVimStartMode.get(settings));
 		composer.setVim(cfgTuiVimMode.get(settings));
 		this.#vimSettings.set(this.#vimSettings.peek() + 1);

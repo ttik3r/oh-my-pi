@@ -2,15 +2,20 @@
  * Alt+Up restores one queued message into the current composer. A follow-up
  * returns as `=>` queue shorthand so Enter queues it again instead of steering
  * it into the running turn. A focused view must leave the main session's
- * steering and compaction queues untouched.
+ * steering and compaction queues untouched. Up off an empty composer's top
+ * dequeues too, so editing a queued message never leaves the original queued.
  */
 import { beforeAll, describe, expect, test, vi } from "bun:test";
+import { createRoot } from "@oh-my-pi/pi-tui";
+import { paintNode } from "@oh-my-pi/pi-tui/term/paint";
+import { corpusEnvironment } from "@oh-my-pi/pi-tui/testing/corpus";
 import { InputController } from "@oh-my-pi/pi-coding-agent/modes/controllers/input-controller";
 import type { CompactionQueuedMessage, InteractiveModeContext } from "@oh-my-pi/pi-coding-agent/modes/types";
 import { splitQueuedMessages } from "@oh-my-pi/pi-coding-agent/modes/view-model/prompt/queue-input";
 import type { DequeuedMessage } from "@oh-my-pi/pi-coding-agent/session/agent-session";
 import { Composer } from "../src/ui/composer/composer";
 import { initTheme } from "../src/ui/theme/service";
+import { typeKeys } from "./helpers/tcodingagen30-composer";
 
 beforeAll(() => {
 	initTheme();
@@ -25,6 +30,7 @@ function makeCtx(
 		focusedQueue?: DequeuedMessage[];
 		compaction?: CompactionQueuedMessage[];
 		draft?: string;
+		askWaiting?: boolean;
 	} = {},
 ) {
 	const queue = [...(opts.queue ?? [])];
@@ -46,8 +52,12 @@ function makeCtx(
 		updatePendingMessagesDisplay: () => {},
 		showStatus: vi.fn(),
 		showError: () => {},
+		focusAsk: () => opts.askWaiting ?? false,
 	} as unknown as InteractiveModeContext;
 	const controller = new InputController(ctx);
+	// Wired as interactive mode wires it; painted so Up sees the caret's row.
+	composer.onUpFromTop = () => controller.handleUpFromTop();
+	createRoot(() => paintNode(corpusEnvironment("dark"), composer.node, 80));
 	const texts = (messages: { text: string }[]) => messages.map(m => m.text);
 	return {
 		ctx,
@@ -56,6 +66,7 @@ function makeCtx(
 		focusedQueue,
 		texts,
 		dequeue: () => controller.handleDequeue(),
+		up: () => typeKeys(composer, "\x1b[A"),
 		getText: () => composer.text(),
 	};
 }
@@ -129,5 +140,36 @@ describe("InputController.handleDequeue (Alt+Up)", () => {
 		t.dequeue();
 		expect(t.ctx.composer.richText()).toEqual(["=> compaction two ", secret]);
 		expect(t.texts(t.ctx.compactionQueuedMessages)).toEqual(["compaction one"]);
+	});
+});
+
+describe("Up off the composer's top", () => {
+	test("takes the newest queued message out of the queue instead of recalling a copy from history", () => {
+		const t = makeCtx({ queue: steer("first", "queued edit") });
+		t.ctx.composer.addToHistory("queued edit");
+		t.up();
+		expect(t.getText()).toBe("queued edit");
+		expect(t.texts(t.queue)).toEqual(["first"]);
+		// The draft now holds text: Up moves through it and history, never pulling the next message.
+		t.up();
+		expect(t.texts(t.queue)).toEqual(["first"]);
+	});
+
+	test("recalls history when nothing is queued", () => {
+		const t = makeCtx();
+		t.ctx.composer.addToHistory("old prompt");
+		t.up();
+		expect(t.getText()).toBe("old prompt");
+		expect(t.ctx.showStatus).not.toHaveBeenCalled();
+	});
+
+	test.each([
+		["a draft", { draft: "my draft" }, "my draft"],
+		["an ask waiting above", { askWaiting: true }, ""],
+	])("leaves the queue alone under %s", (_name, opts, text) => {
+		const t = makeCtx({ queue: steer("queued"), ...opts });
+		t.up();
+		expect(t.getText()).toBe(text);
+		expect(t.texts(t.queue)).toEqual(["queued"]);
 	});
 });
