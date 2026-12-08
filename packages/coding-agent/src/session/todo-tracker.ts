@@ -39,6 +39,8 @@ const MUTATING_TOOLS: Record<string, true> = {
 	ast_edit: true,
 };
 const MID_RUN_NUDGE_MESSAGE_TYPE = "mid-run-todo-nudge";
+/** Message type of the hidden note {@link TodoTracker.takeDeferredReminder} puts ahead of the user's reply. */
+export const DEFERRED_TODO_REMINDER_MESSAGE_TYPE = "deferred-todo-reminder";
 /** Message type of the hidden first-turn reminder {@link TodoTracker.createEagerTodoPrelude} builds. */
 export const EAGER_TODO_PRELUDE_MESSAGE_TYPE = "eager-todo-prelude";
 const MARKDOWN_PROMPT_PREFIX_RE = /^(?:>\s*)?(?:(?:[-*+]|\d+[.)])\s+)*/;
@@ -116,6 +118,8 @@ export class TodoTracker {
 	#phases: TodoPhase[] = [];
 	#reminderCount = 0;
 	#reminderAwaitingProgress = false;
+	/** The last stop skipped its reminder because it handed a question to the user. */
+	#reminderDeferredToUser = false;
 	#mutationsSinceLastTouch = 0;
 	#midRunNudgeCount = 0;
 
@@ -152,6 +156,7 @@ export class TodoTracker {
 	resetCycle(): void {
 		this.#reminderCount = 0;
 		this.#reminderAwaitingProgress = false;
+		this.#reminderDeferredToUser = false;
 		this.#mutationsSinceLastTouch = 0;
 		this.#midRunNudgeCount = 0;
 	}
@@ -281,17 +286,7 @@ export class TodoTracker {
 			this.#reminderAwaitingProgress = false;
 			return false;
 		}
-		const incompleteByPhase = phases
-			.map(phase => ({
-				name: phase.name,
-				tasks: phase.tasks
-					.filter(
-						(task): task is TodoItem & { status: "pending" | "in_progress" } =>
-							task.status === "pending" || task.status === "in_progress",
-					)
-					.map(task => ({ content: task.content, status: task.status })),
-			}))
-			.filter(phase => phase.tasks.length > 0);
+		const incompleteByPhase = this.#incompleteByPhase();
 		const incomplete = incompleteByPhase.flatMap(phase => phase.tasks);
 		if (incomplete.length === 0) {
 			this.#reminderCount = 0;
@@ -299,7 +294,9 @@ export class TodoTracker {
 			return false;
 		}
 		if (isAwaitingUserAnswer(message)) {
-			logger.debug("Todo completion: assistant is waiting for user input; skipping reminder", {
+			// Continuing now would talk over the question; the reminder rides on the user's reply instead.
+			this.#reminderDeferredToUser = true;
+			logger.debug("Todo completion: assistant is waiting for user input; deferring reminder to the reply", {
 				incomplete: incomplete.length,
 			});
 			return false;
@@ -311,9 +308,7 @@ export class TodoTracker {
 			return false;
 		}
 		this.#reminderCount++;
-		const todoList = incompleteByPhase
-			.map(phase => `- ${phase.name}\n${phase.tasks.map(task => `  - ${task.content}`).join("\n")}`)
-			.join("\n");
+		const todoList = formatIncomplete(incompleteByPhase);
 		const reminder =
 			`<system-reminder>\n` +
 			`You stopped with ${incomplete.length} incomplete todo item(s):\n${todoList}\n\n` +
@@ -345,6 +340,53 @@ export class TodoTracker {
 			generation: this.#host.promptGeneration(),
 		});
 		return true;
+	}
+
+	/**
+	 * Takes the hidden note for the user's reply to a stop that deferred its reminder
+	 * (see {@link checkCompletion}); undefined when nothing was deferred or every todo is closed.
+	 */
+	takeDeferredReminder(): AgentMessage | undefined {
+		if (!this.#reminderDeferredToUser) return undefined;
+		this.#reminderDeferredToUser = false;
+		if (
+			!cfgTodoReminders.get(this.#host.settings) ||
+			!cfgTodoEnabled.get(this.#host.settings) ||
+			this.#host.planModeEnabled() ||
+			!this.#host.getActiveToolNames().includes("todo")
+		) {
+			return undefined;
+		}
+		const incompleteByPhase = this.#incompleteByPhase();
+		const count = incompleteByPhase.reduce((total, phase) => total + phase.tasks.length, 0);
+		if (count === 0) return undefined;
+		return {
+			role: "custom",
+			customType: DEFERRED_TODO_REMINDER_MESSAGE_TYPE,
+			content:
+				`<system-reminder>\n` +
+				`Your last turn ended on a question to the user with ${count} incomplete todo item(s):\n` +
+				`${formatIncomplete(incompleteByPhase)}\n\n` +
+				`Before acting on the user's reply, update the todo list: mark finished items complete and drop any the reply makes moot.\n` +
+				`</system-reminder>`,
+			display: false,
+			attribution: "agent",
+			timestamp: Date.now(),
+		};
+	}
+
+	#incompleteByPhase(): IncompletePhase[] {
+		return this.#phases
+			.map(phase => ({
+				name: phase.name,
+				tasks: phase.tasks
+					.filter(
+						(task): task is TodoItem & { status: "pending" | "in_progress" } =>
+							task.status === "pending" || task.status === "in_progress",
+					)
+					.map(task => ({ content: task.content, status: task.status })),
+			}))
+			.filter(phase => phase.tasks.length > 0);
 	}
 
 	/** Takes the next hidden mid-run reconciliation nudge, if its budget and guards allow. */
@@ -401,6 +443,17 @@ export class TodoTracker {
 			tasks: phase.tasks.map(task => ({ content: task.content, status: task.status })),
 		}));
 	}
+}
+
+interface IncompletePhase {
+	name: string;
+	tasks: { content: string; status: "pending" | "in_progress" }[];
+}
+
+function formatIncomplete(phases: IncompletePhase[]): string {
+	return phases
+		.map(phase => `- ${phase.name}\n${phase.tasks.map(task => `  - ${task.content}`).join("\n")}`)
+		.join("\n");
 }
 
 function toolCallOpFromMessage(message: AgentMessage, toolCallId: string): string | undefined {
