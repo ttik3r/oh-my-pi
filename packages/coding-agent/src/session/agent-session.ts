@@ -12073,6 +12073,8 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		const eagerTaskPrelude =
 			!options?.synthetic && !hasPendingUserDirective ? this.#todo.createEagerTaskPrelude(expandedText) : undefined;
 		const imagesWithKeptVideos = await this.#ensureKeptVideoFiles(options?.images);
+		const deferredTodoReminder =
+			!options?.synthetic && !hasPendingUserDirective ? this.#todo.takeDeferredReminder() : undefined;
 		const attachmentSourceNotices = this.#createAttachmentSourceNotices(
 			imagesWithKeptVideos,
 			submittedAt,
@@ -12174,6 +12176,9 @@ export class AgentSession implements SettingsScope, AgentViewSession {
 		}
 		if (eagerTaskPrelude) {
 			preludeMessages.push(eagerTaskPrelude);
+		}
+		if (deferredTodoReminder) {
+			preludeMessages.push(deferredTodoReminder);
 		}
 
 		// A user prompt on a kept-alive subagent (focused-session steering) starts a
