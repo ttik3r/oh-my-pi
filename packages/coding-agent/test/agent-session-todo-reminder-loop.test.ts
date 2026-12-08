@@ -180,4 +180,55 @@ describe("AgentSession todo reminder self-continuation suppression", () => {
 		await stop();
 		expect(reminders).toEqual([1, 2]);
 	});
+
+	describe("after a stop that hands a question to the user", () => {
+		const question = "Which configuration should slice 82 use? Tell me before I continue.";
+		const noteText = "Your last turn ended on a question to the user";
+
+		/** Answer the question; returns the session's messages after the reply's turn. */
+		async function reply(): Promise<string> {
+			vi.spyOn(session.agent, "continue").mockResolvedValue();
+			harness.mock.push({ content: ["Using the default configuration."] });
+			await session.prompt("Use the default");
+			return JSON.stringify(session.agent.state.messages);
+		}
+
+		it("carries the skipped reminder, with the open todos, on the user's reply", async () => {
+			await stop(question);
+			expect(reminders).toEqual([]);
+			const context = await reply();
+			expect(context).toContain(`${noteText} with 2 incomplete todo item(s)`);
+			expect(context).toContain("Slice 81");
+			expect(context).toContain("Slice 82");
+			expect(context.indexOf(noteText)).toBeLessThan(context.indexOf("Use the default"));
+		});
+
+		it.each([
+			[
+				"every todo was closed before the reply",
+				() =>
+					session.setTodoPhases([
+						{
+							name: "Work",
+							tasks: [
+								{ content: "Slice 81", status: "completed" },
+								{ content: "Slice 82", status: "completed" },
+							],
+						},
+					]),
+			],
+			["todo reminders were turned off before the reply", () => cfgTodoReminders.override(session.settings, false)],
+		])("adds no note when %s", async (_label, change) => {
+			await stop(question);
+			change();
+			expect(await reply()).not.toContain(noteText);
+		});
+
+		it("adds no note when the stop asked nothing and reminded instead", async () => {
+			vi.spyOn(session.agent, "continue").mockResolvedValue();
+			await stop();
+			expect(reminders).toEqual([1]);
+			expect(await reply()).not.toContain(noteText);
+		});
+	});
 });
