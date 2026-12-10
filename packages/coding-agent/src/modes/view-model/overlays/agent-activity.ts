@@ -55,23 +55,22 @@ function pathSummary(args: Record<string, unknown>): string | undefined {
 	return path === undefined ? undefined : shortenPath(path);
 }
 
-function argumentsSummary(toolName: string, args: Record<string, unknown>): string {
-	const intent = firstString(args, "intent");
-	if (intent) return intent;
+/** `value`'s first non-blank line on one line, ` …` marking the lines cut after it (a heredoc's body). */
+export function activityHeadLine(value: string): string {
+	const text = value.trim();
+	const end = text.indexOf("\n");
+	return end < 0 ? activityOneLine(text) : `${activityOneLine(text.slice(0, end))} …`;
+}
+
+/** What a call acts on, read from its args: its command, path, pattern or query. */
+export function toolCallTarget(toolName: string, args: Record<string, unknown>): string | undefined {
 	switch (toolName) {
-		case "read":
-			return pathSummary(args) ?? "Read resource";
-		case "grep": {
-			const pattern = firstString(args, "pattern");
-			return [pattern, pathSummary(args)].filter(Boolean).join(" · ") || "Search text";
+		case "bash": {
+			const command = args.command;
+			return typeof command === "string" && command.trim() ? activityHeadLine(command) : undefined;
 		}
-		case "glob":
-			return pathSummary(args) ?? "Map files";
-		case "bash":
-			return firstString(args, "command") ?? "Run command";
-		case "write":
-		case "edit":
-			return pathSummary(args) ?? `${toolName === "write" ? "Write" : "Edit"} files`;
+		case "grep":
+			return [firstString(args, "pattern"), pathSummary(args)].filter(Boolean).join(" · ") || undefined;
 		case "changes": {
 			const count = Array.isArray(args.changes) ? args.changes.length : 0;
 			const files = `${count} file${count === 1 ? "" : "s"}`;
@@ -79,17 +78,38 @@ function argumentsSummary(toolName: string, args: Record<string, unknown>): stri
 			return dir ? `${files} in ${dir}` : files;
 		}
 		case "wait":
+			return undefined;
+		default:
+			return pathSummary(args) ?? firstString(args, "query", "name", "task", "title");
+	}
+}
+
+function argumentsSummary(toolName: string, args: Record<string, unknown>): string {
+	const intent = firstString(args, "intent");
+	if (intent) return intent;
+	const target = toolCallTarget(toolName, args);
+	if (target) return target;
+	switch (toolName) {
+		case "read":
+			return "Read resource";
+		case "grep":
+			return "Search text";
+		case "glob":
+			return "Map files";
+		case "bash":
+			return "Run command";
+		case "write":
+			return "Write files";
+		case "edit":
+			return "Edit files";
+		case "wait":
 			return "Waiting for background work or a peer";
-		default: {
-			const common = pathSummary(args) ?? firstString(args, "query", "name", "task", "title");
-			if (common) return common;
-			try {
-				const encoded = activityOneLine(JSON.stringify(args));
-				return encoded === "{}" ? toolName : encoded;
-			} catch {
-				return toolName;
-			}
-		}
+	}
+	try {
+		const encoded = activityOneLine(JSON.stringify(args));
+		return encoded === "{}" ? toolName : encoded;
+	} catch {
+		return toolName;
 	}
 }
 

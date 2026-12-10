@@ -1034,7 +1034,7 @@ export const cfgDisplayToolActivity = register({
 			{
 				value: "concise",
 				label: "Concise",
-				description: "One row per call: time, status, tool and intent; no arguments or output",
+				description: "One row per call: time, status, tool, intent and its command or path; no output",
 			},
 			{ value: "hidden", label: "Hidden", description: "Hide tool calls and results from the transcript" },
 		],

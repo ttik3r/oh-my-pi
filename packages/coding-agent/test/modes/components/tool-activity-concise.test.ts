@@ -104,14 +104,14 @@ afterEach(() => {
 });
 
 describe("concise tool activity", () => {
-	it("draws a live turn as one status row per call: running, done and failed, without arguments or output", async () => {
+	it("draws a live turn as one status row per call: running, done and failed, with its command but no output", async () => {
 		const { ctx, controller } = await streamed(listCall, readCall, testCall);
 
 		await start(controller, listCall);
 		const running = rowsWith(ctx, "Listing files");
 		expect(running).toHaveLength(1);
 		expect(running[0]).toMatch(/^\d\d:\d\d:\d\d /);
-		expect(running[0]).toContain(`${glyph("running")} bash Listing files`);
+		expect(running[0]).toContain(`${glyph("running")} bash Listing files · cat <<'EOF' …`);
 		expect(running[0]).toMatch(/ 0s$/);
 
 		await end(controller, listCall, LIST_OUTPUT);
@@ -120,15 +120,14 @@ describe("concise tool activity", () => {
 		await start(controller, testCall);
 		await end(controller, testCall, `3 pass\n1 fail\n\n${FAILURE}\n`, true);
 
-		expect(rowsWith(ctx, "Listing files")[0]).toContain(`${glyph("success")} bash Listing files`);
+		expect(rowsWith(ctx, "Listing files")[0]).toContain(`${glyph("success")} bash Listing files · cat <<'EOF' …`);
 		expect(rowsWith(ctx, "src/a.ts")).toEqual([expect.stringContaining(`${glyph("success")} read src/a.ts`)]);
-		// The failure stays readable on its row: the error glyph and the last line it reported.
+		// The failure stays readable on its row: the error glyph, the command and the last line it reported.
 		expect(rowsWith(ctx, "Running tests")).toEqual([
-			expect.stringContaining(`${glyph("error")} bash Running tests — ${FAILURE}`),
+			expect.stringContaining(`${glyph("error")} bash Running tests · bun test — ${FAILURE}`),
 		]);
 		const settled = text(ctx);
-		for (const hidden of [LIST_OUTPUT, FILE_CONTENT, HEREDOC_BODY, "bun test", "3 pass"])
-			expect(settled).not.toContain(hidden);
+		for (const hidden of [LIST_OUTPUT, FILE_CONTENT, HEREDOC_BODY, "3 pass"]) expect(settled).not.toContain(hidden);
 	});
 
 	it("opens every call's full card with Ctrl+O and folds back to rows", async () => {
@@ -177,7 +176,7 @@ describe("concise tool activity", () => {
 
 		const concise = render("concise");
 		expect(rowsWith(concise, "Listing files")).toEqual([
-			`${activityClock(at)} ${glyph("success")} bash Listing files`,
+			`${activityClock(at)} ${glyph("success")} bash Listing files · cat <<'EOF' …`,
 		]);
 		expect(rowsWith(concise, "src/a.ts")).toEqual([
 			`${activityClock(at + 60_005)} ${glyph("success")} read src/a.ts`,
@@ -205,13 +204,13 @@ describe("concise tool activity", () => {
 
 		await end(controller, testCall, FAILURE, true);
 		const row = ui.node("tool");
-		// One row: the summary with the failure, no command and no body.
+		// One row: the summary with the command and the failure, no command field and no body.
 		expect(row.p).toMatchObject({
 			status: "error",
 			frame: "inline",
 			collapsed: true,
 			preview: "none",
-			target: `Running tests — ${FAILURE}`,
+			target: `Running tests · bun test — ${FAILURE}`,
 		});
 		expect(row.p.command).toBeUndefined();
 		expect(row.c).toHaveLength(0);
