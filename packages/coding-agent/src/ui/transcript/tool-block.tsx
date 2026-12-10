@@ -43,16 +43,21 @@ import {
 	toolIntentLabel,
 } from "@oh-my-pi/pi-wire";
 import { registerBlob } from "@oh-my-pi/pi-tui/native/blobs";
-import { truncate } from "@oh-my-pi/pi-tui/text/width";
 import { isRecord, logger } from "@oh-my-pi/pi-utils";
 import type { SecretObfuscator } from "../../secrets/obfuscator";
-import { type AgentActivityStatus, toolCallSummary } from "../../modes/view-model/overlays/agent-activity";
+import {
+	activityHeadLine,
+	type AgentActivityStatus,
+	toolCallSummary,
+	toolCallTarget,
+} from "../../modes/view-model/overlays/agent-activity";
 import { readImageHeaderDimensions } from "../../utils/image-resize";
 import { readMediaPath } from "../../session/transcript/tool-execution";
 import { type ShellInspectorSource, shellVizEventAction } from "../apps/shell-visualizer/model";
 import { sanitizeDisplaySingleLine } from "../../extensibility/inventory/display-text";
 import { recentActivityLine } from "../overlays/pickers/agent-hub-model";
-import type { HubRecentLine } from "../styles/pickers/agent-hub";
+import { type HubRecentLine, recentActivityText } from "../styles/pickers/agent-hub";
+import { plainText } from "../styles/panels/common";
 import type { ToolTerm } from "../styles/tools/look";
 import type { ToolActivity, ToolPresenter, ToolResult, ToolView, ToolViewState } from "../tools/contract";
 import { defaultPresenter } from "../tools/default";
@@ -911,11 +916,11 @@ export function toolNodeProps(input: ToolNodeInput): ToolNodeProps {
 		collapsible,
 		...(input.id !== undefined ? { propKey: input.id } : {}),
 		role: `omp.tool.${input.name}`,
-		// A concise row heads with its summary alone: the command, links and facts stay in the card.
+		// A concise row heads with its summary and target alone: the links and facts stay in the card.
 		...(compactSpec?.label !== undefined
 			? { target: compactSpec.label, targetKind: "text" as const }
 			: concise
-				? { target: concise.summary, targetKind: "text" as const }
+				? { target: recentActivityText(concise), targetKind: "text" as const }
 				: {
 						target: head?.target,
 						targetKind: head?.targetKind,
@@ -1125,9 +1130,6 @@ const ACTIVITY_STATUS: Readonly<Record<TspCardStatus, AgentActivityStatus>> = {
 	cancelled: "aborted",
 };
 
-/** Summary characters a failed call's row keeps ahead of its error. */
-const CONCISE_ERROR_SUMMARY_WIDTH = 48;
-
 /** What a concise row shows of a call. */
 export interface ConciseCall {
 	readonly name: string;
@@ -1137,31 +1139,47 @@ export interface ConciseCall {
 	readonly status: AgentActivityStatus;
 	/** What a failed call reported (its result's text). */
 	readonly error?: string;
+	/** What the call acts on (its card's command or target); read from its args when absent. */
+	readonly detail?: string;
 }
 
 /**
  * A call's concise row, in the Agent Hub's recent-activity format: when it was made, its status,
- * the tool and its intent (else a short summary of its args). A failure appends the last line of
- * what it reported, so the error stays readable without opening the card.
+ * the tool, its intent and what it acted on (its command, path or pattern). A failure appends the
+ * last line of what it reported, so the error stays readable without opening the card.
  */
 export function conciseActivityLine(call: ConciseCall): HubRecentLine {
+	const args = providerDisplayData(call.args);
+	const { summary, summaryIsToolIntent } = toolCallSummary(call.name, args);
+	const target = call.detail ?? (isRecord(args) ? toolCallTarget(call.name, args) : undefined);
 	const line = recentActivityLine({
 		timestamp: call.timestamp,
 		kind: "tool",
 		status: call.status,
 		title: call.name,
 		toolName: call.name,
-		...toolCallSummary(call.name, providerDisplayData(call.args)),
+		// A call without an intent is summed up by its target.
+		summary: !summaryIsToolIntent && target ? target : summary,
+		summaryIsToolIntent,
 	});
 	const text = call.status === "error" ? providerDisplayText(call.error?.trimEnd() ?? "") : "";
 	const gist = text.slice(text.lastIndexOf("\n") + 1).trim();
 	// Args and tool output reach Tern's head as they are: one plain line, no control sequences.
+	const detail = summaryIsToolIntent && target && target !== line.summary ? sanitizeDisplaySingleLine(target) : "";
 	return {
 		...line,
-		summary: sanitizeDisplaySingleLine(
-			gist ? `${truncate(line.summary, CONCISE_ERROR_SUMMARY_WIDTH)} — ${gist}` : line.summary,
-		),
+		summary: sanitizeDisplaySingleLine(line.summary),
+		...(detail ? { detail } : {}),
+		...(gist ? { error: sanitizeDisplaySingleLine(gist) } : {}),
 	};
+}
+
+/** What a card's head says the call acts on: its command, else its target. */
+function headDetail(view: ToolView | undefined): string | undefined {
+	const head = view?.head;
+	if (!head) return undefined;
+	const text = head.command ?? plainText(head.target);
+	return text.trim() ? activityHeadLine(text) : undefined;
 }
 
 /** The concise row of a tool card's call. */
@@ -1171,6 +1189,7 @@ function conciseLine(call: ToolCall): HubRecentLine {
 	return conciseActivityLine({
 		name: call.name,
 		args: call.facts.args(),
+		detail: headDetail(call.view()),
 		timestamp: call.calledAt,
 		status,
 		...(status === "error" && result ? { error: resultTextOnly(result) } : {}),

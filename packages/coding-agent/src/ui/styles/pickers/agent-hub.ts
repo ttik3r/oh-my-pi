@@ -84,6 +84,10 @@ export interface HubRecentLine {
 	readonly glyph?: HubGlyph;
 	readonly title: string;
 	readonly summary: string;
+	/** What the call acted on (its command, path or pattern), drawn dim after the summary. */
+	readonly detail?: string;
+	/** The last line a failed call reported, drawn after the detail. */
+	readonly error?: string;
 }
 
 /** The selected agent's inspector. */
@@ -207,13 +211,25 @@ function glyphText(theme: Theme, glyph: HubGlyph | undefined): string {
 	return theme.fg(glyph.color, glyph.text ?? theme.symbols.symbol(glyph.symbol!));
 }
 
+/** Room a failed row's summary and detail each keep, so the error after them stays in view. */
+const RECENT_ERROR_PART_WIDTH = 48;
+
 /**
- * One recent-activity row, `21:59:20 ✓ bash Checking repo states`, cut to `width`: the hub
- * inspector's rows, and the transcript's tool calls under `display.toolActivity: concise`.
+ * One recent-activity row, `21:59:20 ✓ bash Checking repo states · git status`, cut to `width`:
+ * the hub inspector's rows, and the transcript's tool calls under `display.toolActivity: concise`.
  */
 export function recentActivityRow(theme: Theme, line: HubRecentLine, width: number): string {
 	const prefix = `${theme.fg("dim", line.clock)} ${glyphText(theme, line.glyph)} ${theme.fg("muted", oneLine(line.title, width))} `;
-	return `${prefix}${oneLine(line.summary, Math.max(1, width - visibleWidth(prefix)))}`;
+	const room = Math.max(1, width - visibleWidth(prefix));
+	const part = line.error ? Math.min(room, RECENT_ERROR_PART_WIDTH) : room;
+	const detail = line.detail ? theme.fg("dim", ` · ${oneLine(line.detail, part)}`) : "";
+	const error = line.error ? ` — ${sanitizeDisplaySingleLine(line.error)}` : "";
+	return truncate(`${prefix}${oneLine(line.summary, part)}${detail}${error}`, width);
+}
+
+/** A recent-activity row's text without clock, glyph or styling: `Running tests · bun test — exit code 1`. */
+export function recentActivityText(line: HubRecentLine): string {
+	return `${line.summary}${line.detail ? ` · ${line.detail}` : ""}${line.error ? ` — ${line.error}` : ""}`;
 }
 
 /** `claude-haiku ◒ high`, a fallback led by `fallback →`. */

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Concise tool rows (`display.toolActivity: concise`) show what each call acted on after its intent: the bash command's first line, the file path, or the search pattern (`bash Running tests · bun test`).
+
 ## [19.4.10] - 2026-12-09
 
 ### Breaking Changes
