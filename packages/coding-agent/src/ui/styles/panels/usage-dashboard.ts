@@ -141,8 +141,14 @@ function cardsGrid(theme: Theme, model: UsageDashboardModel, inner: number): str
 	const columns = Math.max(1, Math.floor((inner + CARD_GUTTER) / (CARD_MIN_WIDTH + CARD_GUTTER)));
 	const cardWidth = Math.floor((inner - (columns - 1) * CARD_GUTTER) / columns);
 	const content = Math.max(1, cardWidth - 2);
-	for (let start = 0; start < active.length; start += columns) {
-		const cards = active.slice(start, start + columns);
+	// One row per provider: its accounts sit side by side, wrapping past `columns`.
+	const rows: ProviderCard[][] = [];
+	for (const card of active) {
+		const last = rows[rows.length - 1];
+		if (last && last[0]!.provider === card.provider && last.length < columns) last.push(card);
+		else rows.push([card]);
+	}
+	for (const [rowIndex, cards] of rows.entries()) {
 		const windows = cards.map(card => card.windows.slice(0, CARD_MAX_WINDOWS));
 		const labels = windows.map(rows =>
 			rows.map(row => {
@@ -188,7 +194,7 @@ function cardsGrid(theme: Theme, model: UsageDashboardModel, inner: number): str
 			});
 			lines.push(segments.join(" ".repeat(CARD_GUTTER)).trimEnd());
 		}
-		if (start + columns < active.length) lines.push("");
+		if (rowIndex < rows.length - 1) lines.push("");
 	}
 	if (idle.length > 0) {
 		if (active.length > 0) lines.push("");
