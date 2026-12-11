@@ -194,7 +194,7 @@ function resetCreditsOf(reports: readonly UsageReport[], nowMs: number): ResetCr
 /**
  * One card per account (one per provider when it has a single account):
  * limits grouped into buckets in declared order with the fullest buckets
- * leading; cards ordered fullest first, then by name.
+ * leading; cards ordered alphabetically by provider, then by name.
  */
 export function buildProviderCards(
 	reports: readonly UsageReport[],
@@ -209,7 +209,7 @@ export function buildProviderCards(
 	}
 	for (const account of unavailable) if (!byProvider.has(account.provider)) byProvider.set(account.provider, []);
 
-	const cards: { card: ProviderCard; fullest: number }[] = [];
+	const cards: ProviderCard[] = [];
 	const groups: { provider: string; providerReports: UsageReport[]; missing: string[]; suffix?: string }[] = [];
 	for (const [provider, providerReports] of byProvider) {
 		const missing = unavailable.filter(account => account.provider === provider).map(account => account.label);
@@ -296,13 +296,13 @@ export function buildProviderCards(
 			...(credits.length > 0 ? { credits } : {}),
 			...(daybreak.length > 0 ? { daybreakAccounts: daybreak } : {}),
 		};
-		cards.push({
-			card,
-			fullest: Math.max(-1, ...windows.map(window => window.fraction ?? -1)),
-		});
+		cards.push(card);
 	}
-	cards.sort((a, b) => (a.fullest !== b.fullest ? b.fullest - a.fullest : a.card.name.localeCompare(b.card.name)));
-	return cards.map(entry => entry.card);
+	cards.sort(
+		(a, b) =>
+			providerDisplayName(a.provider).localeCompare(providerDisplayName(b.provider)) || a.name.localeCompare(b.name),
+	);
+	return cards;
 }
 
 // ─── Activity calendar ───────────────────────────────────────────────────────
